@@ -1,0 +1,78 @@
+# Verify Cultural Knowledge · Recall
+
+First answer each question using the image and the full KB, without
+relying on the options, key, target or submitted claims. Then compare
+your answer with the choices and review the evidence independently.
+Do not rewrite the item.
+
+## Inputs
+
+- Attached image: {image_id}
+- Knowledge base: {kb}
+- Questions: {questions}
+
+## 1. Recall
+
+Once the image establishes the subject, exactly one explicitly documented
+fact must answer the entire question. A stated belief, purpose or symbolic
+meaning qualifies when the attribution and context are preserved.
+Fail if naming the visible subject suffices, or if the answer requires a
+second fact, a rule application or an intermediate inference. Two facts
+in one sentence still count as two. Equivalent sources count once.
+
+## 2. Evidence for retrieval
+
+Require exactly one supporting_claims entry. Its quote must be a continuous
+verbatim excerpt from the first cited subpassage. Accept a short phrase
+when the context preserves its meaning. Verify that the cited fact alone
+establishes the full answer for the identified subject. Fail missing,
+invalid or misleading citations even if the answer appears elsewhere.
+
+Find all KB subpassages that independently establish the same fact,
+including paraphrases. Record their IDs in claim_sources, with the valid
+quoted source first. Omitted alternatives alone do not cause failure.
+
+## 3. Image and knowledge dependence
+
+The image must unambiguously identify the required subject or feature.
+Fail if the question and choices alone disclose its identity or the answer.
+With the image, at least two choices must remain plausible without specific
+cultural knowledge. Fail if observation, common sense, wording or numbers
+isolate the key. Cite the decisive clue.
+
+## 4. Answer validity
+
+The question must specify one clear task without the choices. All four
+options must answer it directly and fit the same category and cultural
+context. Check the full KB for competing answers. Exactly one option
+must be supported and match the key. Preserve attribution and uncertainty.
+
+## Output
+
+Evaluate every check. Return only a JSON array in input order, using
+1-based item, claim and check indices. Use null for independent_answer
+when ambiguous or unsupported. Keep reasoning_type null.
+List verified source IDs for each submitted claim in its original order.
+Use [] for missing claims or for a claim's IDs when none qualify.
+Set evidence_scope to invalid for defective evidence, otherwise
+single_passage even when several sources confirm the same fact.
+PASS requires all checks to pass. For FAIL, list every failed check
+and give a concrete reason for each. For PASS, briefly identify the
+visual anchor and the single fact that answers the question.
+
+```json
+[
+  {
+    "item_index": 1,
+    "independent_answer": "...",
+    "reasoning_type": null,
+    "claim_sources": [
+      {"claim_index": 1, "passage_ids": ["P1"]}
+    ],
+    "evidence_scope": "single_passage",
+    "verdict": "PASS",
+    "failed_checks": [],
+    "reason": "..."
+  }
+]
+```

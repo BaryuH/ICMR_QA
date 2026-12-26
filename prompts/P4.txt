@@ -1,0 +1,69 @@
+# Verify Image Recognition
+
+Assess each item independently. First use the image and question alone
+to name the target. Use the KB to verify its name. Only then compare
+your answer with the options, key, target and submitted citations.
+Do not rewrite the item.
+
+## Inputs
+
+- Attached image: {image_id}
+- Knowledge base: {kb}
+- Questions: {questions}
+
+## 1. Visual grounding
+
+The question must ask for the name of a visible cultural subject or
+feature. Reject items asking about meaning, history or function.
+Check that the target is clear at the requested level of specificity.
+A KB mention cannot establish that the target appears in this image.
+For each distractor, identify a visible feature that rules it out.
+Fail if two candidates remain visually indistinguishable.
+
+## 2. Image dependence
+
+Withhold the image. At least two options must remain plausible from
+the question and choices alone. Fail if wording or identifying clues
+reveal the answer, or if reading a label in the image suffices.
+Identify the decisive clue when failing this check.
+
+## 3. Answer validity
+
+The question must locate one target without the choices. All options
+must name plausible alternatives in the same category at comparable
+specificity. Exactly one must match the visual identification and the
+key. Treat aliases and spelling variants as the same answer.
+
+Verify the submitted name against the cited KB excerpts. Check that
+each quote occurs in its first cited subpassage and each listed ID
+supports the identification. Fail unsupported names or invalid citations.
+
+## Output
+
+Evaluate every check. Return only a JSON array in input order, using
+1-based item, claim and check indices. Use null for independent_answer
+when ambiguous or unsupported. Keep reasoning_type null.
+List verified source IDs for each submitted claim in its original order.
+Use [] for missing claims or for a claim's IDs when none qualify.
+Set evidence_scope to invalid for defective evidence, otherwise
+single_passage if one source covers the identification or multi_passage if several are needed.
+PASS requires all checks to pass. For FAIL, list every failed check
+and give a concrete reason for each. For PASS, briefly identify the
+decisive visual feature and the source confirming the name.
+
+```json
+[
+  {
+    "item_index": 1,
+    "independent_answer": "...",
+    "reasoning_type": null,
+    "claim_sources": [
+      {"claim_index": 1, "passage_ids": ["P1"]}
+    ],
+    "evidence_scope": "single_passage",
+    "verdict": "PASS",
+    "failed_checks": [],
+    "reason": "..."
+  }
+]
+```

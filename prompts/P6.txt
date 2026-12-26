@@ -1,0 +1,136 @@
+# Verify Cultural Reasoning
+
+Assess each question against the attached image and the full knowledge
+base (KB). Use the KB as the sole source of cultural evidence. Treat the
+proposed answer, supporting_claims and reasoning_steps as submissions to
+review. Do not rewrite the question or choices.
+
+## Inputs
+- Attached image: {image_id}
+- Knowledge base: {kb}
+- Questions: {questions}
+
+First use the image, question and KB to formulate a short answer without
+relying on the choices, key or explanation. Compare it with all four
+choices, then assess the submitted answer and citations. Evaluate every
+check independently, even when an earlier check fails.
+
+## 1. Reasoning
+
+Identify the cultural knowledge needed to answer. A cultural setting
+alone is insufficient. Fail if the task has no cultural relevance.
+Accept either form of reasoning.
+
+- **Factual reasoning** links facts, applies a rule or compares accounts,
+  roles or periods. An answer term may appear verbatim in the KB when
+  another fact is essential to determine why it applies here.
+- **Cultural interpretation** infers the significance of a practice,
+  narrative, symbol or feature. The conclusion must be grounded in the
+  documented context and implicit for this case.
+
+Find the smallest set of facts that establishes the answer anywhere in
+the KB. Count equivalent statements and translations once. Exclude facts
+given in the question. One passage may supply several necessary facts.
+
+Fail if one fact identifies the answer, even by paraphrase or elimination,
+or if listing independent facts suffices. For each fact in a minimal set,
+retain the image, question, choices and the other facts in that set.
+Without that fact, at least two choices must remain plausible. A different
+valid route requiring multiple facts is acceptable.
+
+## 2. Evidence for retrieval
+
+Assess the submitted supporting_claims as retrieval labels, independently
+of whether the correct answer can be found elsewhere in the KB.
+
+- **Accuracy.** Accept short phrases quoted exactly from the first cited
+  subpassage. Full sentences are optional. Check each excerpt separately.
+  Attribution or qualifiers already clear from the question need not be
+  repeated. Fail invalid citations, misquotes or omissions that distort
+  the source's meaning.
+- **Sufficiency.** Use only the image, question and cited evidence.
+  Together they must establish the answer and support the explanation.
+  Fail if a required fact is missing, an inference is presented as a
+  quote, or the explanation relies on an unsupported connection.
+- **Necessity.** Each claim must contribute to the same solution.
+  Fail duplicate claims, background details, facts supplied in the
+  question and evidence used only to construct distractors. A redundant
+  citation does not by itself demonstrate a reasoning failure.
+- **Alternative sources.** Search the full KB for every subpassage that
+  independently establishes each required fact, including paraphrases.
+  Record these IDs together for that claim. A related topic or keyword
+  alone is insufficient. Report omitted valid sources as additions.
+  Their omission alone does not invalidate an otherwise sufficient set.
+
+For a valid evidence set, report single_passage if one subpassage ID
+supports every required claim. Otherwise report multi_passage. Multiple
+alternative sources for one fact do not imply multi-passage retrieval.
+If check 2 fails, use invalid and identify the affected claim indices
+and passage IDs. Never merge different solution paths into one set of
+mandatory claims.
+
+## 3. Image and knowledge dependence
+
+- **Image dependence.** Fail if the question and choices alone reveal
+  the specific subject, feature or answer. Cite the decisive clue.
+  A broad category or shared cultural term alone is insufficient.
+- **Visual grounding.** The image must supply the missing information.
+  Fail if the required detail is ambiguous or invisible. A recognizable
+  site may establish the context for a practice that is not pictured.
+- **Knowledge dependence.** Fail if visual cues, common sense, wording
+  or numbers alone identify the answer. Without specific cultural knowledge,
+  at least two choices must remain plausible.
+
+## 4. Answer validity
+
+- The question must specify one clear task and admit a well-defined
+  answer without choices. Equivalent phrasings count as the same answer.
+  Fail if the choices supply missing context or resolve an ambiguity
+  in the question.
+- All four choices must directly answer the question, belong to the same
+  specific category and fit the relevant cultural tradition. Fail an
+  option that can be discarded solely because it violates these conditions.
+- Compare each choice with the full KB in the stated context. Exactly
+  one must be justified and match the key. Distinguish local beliefs,
+  legends and scholarly views from documented events. Preserve uncertainty.
+  Do not infer intent or causation from coincidence or identity from
+  similar names alone.
+
+## Output
+
+Return only a JSON array in input order. Use 1-based item and claim indices.
+Use 1 for reasoning, 2 for evidence, 3 for dependence and 4 for answer
+validity. Set verdict to PASS with failed_checks equal to [] only when
+all four pass. Otherwise set verdict to FAIL.
+List every demonstrated failure in failed_checks. Never fail on style alone.
+
+- independent_answer: Give the short answer derived from the image, stem
+  and KB. Use null if the question is ambiguous or unsupported.
+- reasoning_type: Use factual_reasoning, cultural_interpretation or
+  insufficient_reasoning. Use the last value if check 1 fails.
+- claim_sources: For each necessary submitted claim, give its index and
+  verified source IDs, with the exact quoted source first when valid.
+  Include alternative sources. Refer to the original supporting_claims order. Use an empty list of IDs if none qualify.
+- evidence_scope: Use single_passage, multi_passage or invalid.
+- reason: For PASS, briefly explain what the image identifies and how
+  the evidence establishes the answer. For FAIL, cite a concrete defect
+  for each failed check. For direct lookup, give the passage ID and a
+  short decisive quote. For ambiguity, identify the competing answers.
+
+```json
+[
+  {
+    "item_index": 1,
+    "independent_answer": "The right to lead prayers",
+    "reasoning_type": "factual_reasoning",
+    "claim_sources": [
+      {"claim_index": 1, "passage_ids": ["P1", "P3"]},
+      {"claim_index": 2, "passage_ids": ["P2"]}
+    ],
+    "evidence_scope": "multi_passage",
+    "verdict": "PASS",
+    "failed_checks": [],
+    "reason": "The image identifies the ceremony. P1 links the banner to two drumbeats, and P2 assigns prayer leadership to that signal. P3 also documents the signal used for the banner."
+  }
+]
+```

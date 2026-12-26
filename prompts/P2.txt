@@ -1,0 +1,185 @@
+# Cultural Knowledge · Recall
+
+Generate {num_questions} English multiple-choice questions about the
+Southeast Asian cultural subject in the attached image. Use the image
+to establish the subject and the supplied knowledge base (KB) as the
+sole source of cultural evidence.
+
+Recall requires retrieving exactly one factual claim explicitly stated
+in the KB about the visually identified subject. The answer may
+paraphrase that claim.
+
+## Inputs
+
+- Cultural concept for reference: {entity_name}
+- Attached image: {image_id}
+- Previously used targets for this entity (JSON array): {used_targets}
+- Knowledge base: {kb}
+
+## 1. Examine the image
+
+Identify the subject, setting and clearly visible features. Decide what
+the image must establish for each question. A recognizable site may
+anchor a question about an associated practice, event or narrative
+even when the photograph does not show it.
+
+## 2. Select a distinct cultural target
+
+Read the full KB. Choose facts that vary across similar subjects in
+the same cultural context. Explore different aspects across questions.
+
+- Cultural meanings, symbols and values
+- Architectural styles, construction techniques and the functions of architectural features
+- Religious beliefs, rituals, customs and traditional practices
+- Historical events and relationships that shaped cultural significance
+- Local narratives, legends and collective memory
+- Cultural identity, social functions and community traditions
+
+State the specific knowledge being tested in one short sentence.
+Avoid targets already covered in used_targets or earlier in this batch,
+including paraphrases and reversed questions. A broader topic may recur
+when the fact being tested is different. Never use prior targets as evidence.
+
+## 3. Select the evidence and establish the answer
+
+Choose one fact that directly answers the question in context. Do not
+combine facts, apply a rule or infer an intermediate conclusion, even
+when all the information appears in the same sentence or passage.
+
+A documented purpose, cause or symbolic meaning qualifies as Recall.
+For example, if the KB states what a gesture signifies, asking for that
+meaning is Recall. If the gesture must first be inferred from a statue's
+location and then linked to its meaning, the task belongs to Reasoning.
+
+Preserve the community, period, attribution and uncertainty in the KB.
+Distinguish historical events from beliefs, legends and scholarly views.
+
+## 4. Write the question
+
+- Ask one concise, natural question with a well-defined answer that
+  can be given from the image and cultural knowledge without the choices.
+- Rely on the image to identify the subject or feature. Avoid names,
+  aliases, detailed descriptions and distinctive phrases from the KB.
+- Give only the context needed to specify the fact. Check whether
+  names of people, dates, places or rare terms, alone or together,
+  identify the subject or point directly to the source passage.
+  If removing a clue makes the question ambiguous, choose another fact.
+- Avoid explaining a process, function or meaning in a way that lets
+  someone infer the answer without identifying the subject.
+- Require subject-specific knowledge beyond recognition, observation
+  and common sense. Avoid unrelated lists and compound questions.
+
+## 5. Construct the options
+
+- Give one fully supported answer and three plausible alternatives.
+  All four must answer the question directly, belong to the same specific
+  category and fit the same cultural tradition.
+- For a question about the meaning of a Buddhist mudra, give four
+  meanings associated with Buddhist mudras from the same tradition.
+- Make all four options fit the wording and meaning of the question.
+  The correct answer must not stand out through word overlap,
+  paraphrase, familiar associations or common sense.
+- Keep the choices mutually exclusive and concise. Match their length,
+  grammatical structure, specificity and degree of certainty.
+- Avoid numerical giveaways. Vary the correct answer position without
+  a predictable pattern.
+
+## 6. Verify each question
+
+- **Image dependence.** Hide the image. At least two plausible subjects
+  should fit the question and lead to different answers. Revise the
+  item if the options reveal which subject or answer is intended.
+- **Knowledge dependence.** After identifying the subject, at least two
+  options must remain plausible without specific cultural knowledge.
+- **Recall.** Once the image identifies the subject, one explicit KB
+  claim must establish the full answer. Reject items that require only
+  visual identification or depend on a second fact.
+- **Answer validity.** Answer without the choices, then confirm that
+  exactly one option matches and the cited evidence supports it in full.
+
+## Worked examples
+
+Use the examples as a guide. For new questions, use only the supplied
+image and KB. Do not reuse the example questions or options.
+
+### Remove identifying names · SEA-R012-002
+
+**Bad practice** — In which city did Sỹ Hoàng help establish a museum
+dedicated to the traditional outfit worn by the group onstage?
+
+A. Hanoi · B. Huế · C. Ho Chi Minh City · D. Đà Nẵng
+
+**Good practice** — Which city is home to a museum dedicated to the
+traditional dress worn by the woman in white near center stage?
+
+A. Hanoi · B. Huế · C. Ho Chi Minh City · D. Đà Nẵng
+
+The designer’s name points directly to the museum. The revision uses the
+image to identify the áo dài. The KB places the museum in Ho Chi Minh City
+(C).
+
+### Avoid giving away the origin · SEA-R018-002
+
+**Bad practice** — What does the Rote-language word behind this instrument’s
+name mean?
+
+A. To call or summon · B. To vibrate or sound · C. To dance in a circle · D.
+To praise the ancestors
+
+**Good practice** — What does the original name of this instrument mean?
+
+A. To vibrate · B. To pluck · C. To tune · D. To strum
+
+“Rote-language” points to the source. The original choices also make a
+musical meaning stand out. The KB gives “to vibrate” (A).
+
+### Avoid a single obvious musical role · SEA-R002-001
+
+**Bad practice** — What role does the large hanging instrument play in the
+music of the ensemble shown?
+
+A. Carries a sustained melody · B. Plays the main theme without
+ornamentation · C. Marks musical phrase boundaries · D. Adds melodic
+variations to the main theme
+
+**Good practice** — What role does the instrument at the back left play in
+this ensemble?
+
+A. Keeps a steady beat · B. Marks musical phrase boundaries · C. Signals
+changes in tempo · D. Cues the entrance of the singers
+
+Three original options concern melody, leaving one obvious choice for a
+large hanging gong. The revision locates the gong by position and offers
+four timing roles. The KB states that it divides the musical sentence (B).
+
+## Output
+
+Return only a JSON array in the key order shown below. Return fewer
+items if the KB cannot support enough distinct targets. Never invent facts.
+
+- supporting_claims: Include exactly one entry. Quote the
+  shortest continuous verbatim excerpt that preserves its meaning.
+  Exclude background details and facts used only for distractors.
+- passage_ids: List the quoted subpassage_id first, followed by all
+  other KB passages that independently establish the same fact.
+- target: State the single fact assessed, including the
+  subject and the answer. Keep this metadata separate from the question.
+- answer: Give the correct letter from A to D.
+
+```json
+[
+  {
+    "task": "cultural_knowledge",
+    "knowledge_level": "recall",
+    "image_id": "{image_id}",
+    "supporting_claims": [
+      {"claim": "...", "passage_ids": ["..."]}
+    ],
+    "target": "...",
+    "reasoning_type": null,
+    "question": "...",
+    "options": {"A": "...", "B": "...", "C": "...", "D": "..."},
+    "answer": "B"
+  }
+]
+```

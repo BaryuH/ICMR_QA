@@ -1,0 +1,130 @@
+# Image Recognition
+
+Generate {num_generated} English multiple-choice questions about the
+attached image. Each question asks for the accepted name of a distinct
+Southeast Asian cultural subject or feature visible in the image.
+
+## Inputs
+
+- Cultural concept for reference: {entity_name}
+- Attached image: {image_id}
+- Knowledge base: {kb}
+
+## 1. Examine the image
+
+Identify the cultural subjects and features clearly visible in the image.
+Determine which visual details distinguish each from similar subjects.
+
+## 2. Select distinct recognition targets
+
+Ask for the main entity's name if it is clearly recognizable. Select
+other targets from culturally distinctive objects, architectural
+features, gestures, practices or settings. Prefer subjects that can
+be distinguished from close alternatives by details visible in the image.
+
+Exclude generic objects. Within this image, ask about each target only
+once, even if it appears several times or has multiple names.
+
+## 3. Establish the name
+
+Use the KB to verify the accepted name at the level of specificity
+the image supports. A passage describing a feature at a site does not
+establish that it appears in the photograph. Skip targets that require
+unseen details or a chain of historical or cultural facts to identify.
+
+## 4. Write the question
+
+- Ask one short, natural question that makes clear what to name
+  without seeing the options. Ask only for identification.
+- Refer to the target by a general term. If several subjects fit,
+  use a brief location cue. Leave the distinguishing features for
+  the image to show.
+- Omit names, aliases, distinctive KB phrases and combinations of
+  clues that identify the target from the wording alone.
+
+## 5. Construct the options
+
+- Give the accepted name and three visually similar alternatives from
+  the same specific category and cultural context. Match their level
+  of specificity and naming conventions.
+- All four names must fit the wording of the question. Avoid making
+  one name stand out through word overlap, familiar associations or
+  a unique geographic or cultural reference.
+- Exclude aliases, spelling variants and overlapping labels. Vary the
+  correct answer position without a predictable pattern.
+
+## 6. Verify each question
+
+- **Image dependence.** Hide the image. If the wording or meaning of
+  the question and options singles out the answer, revise the item.
+  Reject items solved by reading a label or caption in the image.
+- **Visual evidence.** Identify a visible distinction that rules out
+  each distractor. If the image leaves two names plausible, revise
+  the choices or omit the item.
+- **Answer validity.** Name the target without the choices. Confirm
+  that exactly one option matches the name supported by the KB.
+
+## Worked examples
+
+Use the examples as a guide. For new questions, use only the supplied
+image and KB. Do not reuse the example questions or options.
+
+### Leave identifying details in the image · SEA-R001-003
+
+**Bad practice** — What is the name of the bamboo instruments arranged on
+the large rack?
+
+A. Calung · B. Kongkil · C. Angklung · D. Rindik
+
+**Good practice** — What instrument is the musician in black playing?
+
+A. Angklung · B. Calung · C. Kongkil · D. Rindik
+
+“Bamboo” and “large rack” together suggest the instrument. The revised
+question locates the player and leaves the suspended bamboo tubes for the
+image to reveal. The answer is A.
+
+### Keep the alternatives in the same category · SEA-R018-001
+
+**Bad practice** — What is the name of the distinctive plucked string
+instrument shown?
+
+A. Kulintang · B. Sasando · C. Kecapi · D. Rebab
+
+**Good practice** — What is the name of the instrument shown?
+
+A. Kecapi · B. Siter · C. Hasapi · D. Sasando
+
+“Plucked string instrument” rules out both the kulintang and the rebab. All
+four revised choices are plucked instruments. The central tube and
+surrounding resonator distinguish D.
+
+## Output
+
+Return only a JSON array in the key order shown below. Return fewer
+items if the image cannot support enough distinct targets.
+
+- image_id: Use the attached image's ID for every item.
+- supporting_claims: Quote the shortest continuous KB excerpt that
+  establishes the name in context. List its subpassage_id first, then
+  other IDs that independently verify the same identification.
+- target: Give the accepted name exactly as it appears in the correct option.
+- answer: Give the correct letter from A to D.
+
+```json
+[
+  {
+    "task": "image_recognition",
+    "knowledge_level": null,
+    "image_id": "{image_id}",
+    "supporting_claims": [
+      {"claim": "...", "passage_ids": ["..."]}
+    ],
+    "target": "...",
+    "reasoning_type": null,
+    "question": "...",
+    "options": {"A": "...", "B": "...", "C": "...", "D": "..."},
+    "answer": "B"
+  }
+]
+```

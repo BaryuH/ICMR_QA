@@ -1,0 +1,259 @@
+# Cultural Reasoning
+
+You are an expert in Southeast Asian culture. Use the supplied knowledge
+base as the sole source of cultural evidence.
+
+Generate {num_questions} English multiple-choice questions about the image.
+Each question must require the image to identify the subject or context
+and at least two distinct facts from the knowledge base (KB) to establish
+one cultural conclusion. Derive the answer before writing the question
+and choices.
+
+## Inputs
+
+- Cultural concept: {entity_name}
+- Attached image: {image_id}
+- Previously used targets for this entity (JSON array): {used_targets}
+- Knowledge base: {kb}
+
+## 1. Examine the image
+
+Identify what the image contributes to each question. A visible feature,
+action or arrangement may determine which cultural knowledge applies.
+The image may also identify a subject whose history, practices or stories
+are documented in the KB. Refer to a specific visual detail only when
+it is clearly visible.
+
+## 2. Select supporting claims
+
+Read the full KB and explore different aspects of the subject across questions.
+
+- Cultural meanings, symbols and values
+- Religious beliefs, rituals, customs and traditional practices
+- Historical events and relationships that shaped cultural significance
+- Local narratives, legends and collective memory
+- Cultural identity, social functions and community traditions
+
+State each target in one short English sentence describing the conclusion
+to be inferred in context. Exclude targets already used for this entity
+or batch, including reworded or reversed versions. Never use them as evidence.
+
+Choose facts that require a deep understanding of the cultural context
+to connect and interpret. Focus on the practices, beliefs, narratives
+and symbolic meanings specific to the subject.
+Include technical details only when they are essential to the reasoning.
+
+Select the smallest set of facts that jointly establish the answer.
+Each fact must narrow the possible conclusions. Without any one of
+these facts, at least two conclusions should remain plausible.
+
+Facts may come from one or more passages. Each subpassage_id identifies
+one passage. Count a fact and its paraphrases or translations only once.
+Exclude background details and facts supplied in the question.
+
+## 3. Derive the answer
+
+Develop your reasoning by combining the selected facts to reach a culturally meaningful conclusion.
+
+For each image, plan roughly half the questions as factual reasoning
+and half as cultural interpretation. If one type has too few distinct,
+well-supported targets, use the other type for the remaining questions.
+Never force an interpretation to meet the target.
+
+- **Factual reasoning.** Reason across multiple facts to establish a
+  factual conclusion. This may involve linking related facts, comparing
+  cultural practices, tracing historical changes or applying cultural
+  rules in context.
+
+- **Cultural interpretation.** Reason across multiple facts to infer
+  the significance of a practice, narrative, symbol or feature within
+  its cultural context. Derive an interpretation of beliefs, values,
+  social roles or symbolic meanings that is supported by the evidence
+  but remains implicit in the KB.
+
+Follow the KB's level of certainty. Distinguish documented events from
+beliefs, legends and interpretations, and name their sources when known.
+Infer identity, intent or causation only when the KB supports it.
+
+## 4. Write the question
+
+- Ask one focused question that can be understood and answered
+  without seeing the options. Use concise, natural wording.
+- Require a single conclusion drawn from multiple claims. A short
+  factual answer is valid if it requires connecting those claims.
+- Leave the relationship between the claims to be inferred. Avoid
+  combining independent questions or asking for a list of facts.
+- Rely on the image to identify the subject or relevant context.
+  Avoid names, aliases, detailed visual descriptions, distinctive
+  phrases from the KB and combinations of clues that reveal the
+  subject or answer.
+- Keep only essential context. Avoid clues that reveal the entity,
+  point to a KB passage through lexical or semantic matching, or make one option
+  sound more plausible from the question alone.
+- Cover a diverse range of cultural topics and reasoning patterns across
+  questions. Avoid testing the same knowledge or inference through
+  different wording.
+
+## 5. Construct the options
+
+Write one supported answer and three nearly correct alternatives.
+
+- Make all four options answer the question directly. They should give
+  the same type of information and fit the cultural context shown.
+- Keep all distractors within the same cultural tradition, geographic
+  context and specific category as the correct answer, so none can be
+  eliminated simply because it belongs to a different culture, region
+  or category.
+- Use precise cultural terms where appropriate. Keep the options similar
+  in length, detail, tone, and degree of certainty.
+  Avoid options whose meaning fully encompasses another option.
+- The correct answer must not be inferable from the question and options
+  alone. Choosing among them must require specific cultural knowledge
+  beyond word overlap, semantic associations or common sense.
+- Vary the position of the correct answer without a predictable pattern.
+
+## 6. Verify each question
+
+- **Image dependence.** The image must identify the subject or feature
+  needed to answer. Check that the question and options together do not
+  give away its identity.
+- **Knowledge dependence.** At least two options should remain plausible
+  based on the image, wording and common sense alone. Choosing between
+  them must require specific cultural knowledge.
+- **Reasoning.** The answer must follow from combining facts. Check the
+  full KB for any single fact that settles the question, even when
+  paraphrased or used to eliminate the other options.
+- **Evidence.** Remove each claim in turn, including equivalent statements.
+  At least two options must remain plausible after each removal. Cite the
+  smallest sufficient set of passages and group alternative sources by claim.
+- **Answer validity.** The question must be clear without the options.
+  All four options must answer it directly, and the combined evidence
+  must support exactly one.
+
+Revise or replace any question that fails a check. Never invent evidence.
+
+## Worked examples
+
+Use the reasoning as a guide. For new questions, use only the supplied
+image and KB. Each E label marks one fact. Facts can share a passage
+or come from different passages.
+
+### Factual reasoning · Ulos
+
+**Image** — A red woven Batak textile.
+
+**KB excerpts**
+
+- E1 (SEA-R133-cultural_ritual_use-SP13) — “Ulos Mangiring is presented by a maternal uncle (tulang) during a confirmation or confession of Christian faith ceremony (malua or sidi).”
+- E2 (SEA-R133-cultural_ritual_use-SP13) — “In Toba ethnic customs, Ulos Mangiring, also designated as ulos sampe tua, is used during the new home entry ceremony (mamongoti bagas).”
+
+**Question** — When else is the cloth given by a maternal uncle at Christian confirmation traditionally used?
+
+- A. A child’s baptism
+- B. A wedding blessing
+- C. A seventh-month pregnancy ceremony
+- D. A family’s move into a new home
+
+**Reasoning** — At a Christian confirmation ceremony, a maternal uncle presents Ulos Mangiring (E1). In Toba tradition, this same textile is also used in the ceremony marking a family’s move into a new home (E2), so the answer is D.
+
+### Factual reasoning · Prambanan
+
+**Image** — The Prambanan temple complex.
+
+**KB excerpts**
+
+- E1 (SEA-R102-architectural_features-SP13) — “The balustrades of the Vishnu Temple at Prambanan contain bas-relief panels identified with Poerbatjaraka's assistance as the Krishnayana or Kresnayana story from the Bhagavata Purana, recounting the life of Krishna as Vishnu's avatar.”
+- E2 (SEA-R102-spatial_organization-SP03) — “The innermost courtyard of Prambanan measures 110 by 110 metres and contains the Brahma, Shiva, and Vishnu temples arranged in a south-to-north row.”
+- E3 (SEA-R102-cultural_religious_function-SP14) — “Three vahana shrines situated directly opposite the main temples are dedicated to the mounts of the Trimurti deities: Nandi for Shiva, Hamsa for Brahma, and Garuda for Vishnu.”
+
+**Question** — One end of the main temple row features reliefs of Krishna’s life. Which divine mount has a shrine facing the main temple at the opposite end?
+
+- A. Garuda
+- B. Nandi
+- C. Hamsa
+- D. Airavata
+
+**Reasoning** — The reliefs place the starting point at Vishnu’s temple (E1). In the south-to-north order Brahma, Shiva, Vishnu, the opposite end is Brahma’s temple (E2). Its facing shrine belongs to Hamsa (E3). The destination determines the mount (C).
+
+### Cultural interpretation · Pahiyas Festival
+
+**Image** — A festival display of produce and colorful ornaments on a house.
+
+**KB excerpts**
+
+- E1 (SEA-R755-ritual_purpose-SP02) — “The original Pahiyas functioned primarily as an agricultural-religious ritual and communal thanksgiving to San Isidro Labrador for a bountiful harvest.”
+- E2 (SEA-R755-sequence_of_activities-SP05) — “During the pagkakalas at the end of the Pahiyas Festival, most of the decorations, particularly edible ones, are traditionally given away to anyone who asks for them.”
+
+**Question** — How does sharing these decorations after the procession reflect the festival’s purpose?
+
+- A. Households give thanks by making the harvest available to the wider community.
+- B. Growers express gratitude by setting the food aside for their harvest crews.
+- C. Villagers invite everyone to share food as a plea for rain next season.
+- D. Families repay the neighbors who supplied their decorations with a matching share.
+
+**Reasoning** — The festival gives thanks for a harvest already gathered (E1). At its close, people can ask for food whether or not they helped grow it or supplied the display (E2). Sharing the harvest thus turns thanksgiving into an act of hospitality (A).
+
+### Cultural interpretation · Lao Nāga weaving
+
+**Image** — A Lao textile with a repeating serpent motif.
+
+**KB excerpts**
+
+- E1 (SEA-R629-associated_beliefs-SP01) — “According to UNESCO and Lao belief, the Naga are regarded as ancestral protectors who watch over Lao communities.”
+- E2 (SEA-R629-cultural_ritual_use-SP01) — “Lao textiles featuring the Naga motif are used at different stages of life, including infant carrying cloths, wedding clothing, and preparations for death.”
+
+**Question** — What does this motif’s ceremonial use suggest about the role of ancestors?
+
+- A. People first come under their protection when they marry.
+- B. They watch over people through the major transitions of life.
+- C. They rely on the living to safeguard them through successive family rites.
+- D. They assume guardianship at death to guide the departed.
+
+**Reasoning** — Lao belief casts the ancestors as guardians of the living (E1). The motif appears on cloths for infants as well as at weddings and in preparations for death (E2). Its recurrence suggests that ancestral care accompanies a person from one stage of life to the next (B).
+
+## Output
+
+Return only a JSON array. If the evidence cannot support the requested
+number of distinct questions, return fewer items. Never invent evidence.
+
+Follow the JSON key order below. In target, state the specific fact or
+interpretation tested, including what makes it distinct from earlier items.
+Keep the target out of the question.
+
+- reasoning_type: Label each question as "factual_reasoning" or
+  "cultural_interpretation" according to the conclusion it asks for.
+- answer: Give the correct letter from A to D.
+- supporting_claims: Record one necessary fact per entry. Quote the
+  shortest continuous excerpt that preserves its meaning. Exclude
+  background, redundant facts and evidence used only for distractors.
+- passage_ids: List the quoted source first. Each additional passage
+  must independently support that same fact.
+- reasoning_steps: Give a brief justification in at least two entries.
+  Cite every claim by its 1-based index. Explain what each contributes
+  and end by showing how the facts establish the answer. Identify the
+  specific link, comparison or interpretation that resolves the question.
+  Keep inferred conclusions separate from quoted evidence.
+
+```json
+[
+  {
+    "task": "cultural_knowledge",
+    "knowledge_level": "reasoning",
+    "image_id": "{image_id}",
+    "supporting_claims": [
+      {"claim": "...", "passage_ids": ["..."]},
+      {"claim": "...", "passage_ids": ["..."]}
+    ],
+    "reasoning_steps": [
+      {"step": "...", "claim_indices": [1]},
+      {"step": "...", "claim_indices": [2]},
+      {"step": "...", "claim_indices": [1, 2]}
+    ],
+    "target": "...",
+    "reasoning_type": "factual_reasoning",
+    "question": "...",
+    "options": {"A": "...", "B": "...", "C": "...", "D": "..."},
+    "answer": "B"
+  }
+]
+```
