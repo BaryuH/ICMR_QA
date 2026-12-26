@@ -1,4 +1,4 @@
-pyarrow
+pyarrow==23.0.1
 huggingface_hub
 Pillow
 requests
