@@ -16,6 +16,7 @@ Chạy từ thư mục repo với Python 3.10+. Cài thư viện bằng `python 
 | HuyNguyen | 2 | `--huynguyen` |
 | ToanPham | 3 | `--toanpham` |
 | HungHoang | 4 | `--hunghoang` |
+| HuyNgo | 5 | `--huyngo` |
 
 ## Chạy nền
 
