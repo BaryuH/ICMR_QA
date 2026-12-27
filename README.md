@@ -24,7 +24,7 @@ Chạy từ thư mục repo với Python 3.10+. Cài thư viện bằng `python 
 ```bash
 export VILAO_API_KEY='YOUR_API_KEY'
 export VILAO_BASE_URL='https://api.vilao.ai/v1'
-nohup python -u generate.py run --huypham > huypham.log 2>&1 &
+nohup python -u generate.py run --huypham --concurrency 6 --skip-existing > huypham.log 2>&1 &
 tail -f huypham.log
 ```
 
@@ -34,13 +34,13 @@ tail -f huypham.log
 $env:VILAO_API_KEY = 'YOUR_API_KEY'
 $env:VILAO_BASE_URL = 'https://api.vilao.ai/v1'
 
-# Mặc định 3 × 2: P1, P2, P3 trên 2 entity cùng lúc (tối đa 6 request).
-Start-Process python -ArgumentList '-u','generate.py','run','--huypham','--concurrency','6' `
+# Mặc định: 3 prompt × 2 entity, bỏ qua entity đã hoàn tất.
+Start-Process python -ArgumentList '-u','generate.py','run','--huypham','--concurrency','6','--skip-existing' `
   -WindowStyle Hidden -RedirectStandardOutput 'huypham.log' -RedirectStandardError 'huypham.err.log'
 Get-Content -Wait huypham.log
 ```
 
-`Ctrl+C` trong `Get-Content` chỉ dừng xem log, không dừng worker chạy nền. Để chạy trực tiếp và dừng an toàn bằng `Ctrl+C`, dùng `python -u generate.py run --huypham --concurrency 6` **thay cho** `Start-Process`.
+`Ctrl+C` trong `Get-Content` chỉ dừng xem log, không dừng worker chạy nền. Để chạy trực tiếp và dừng an toàn bằng `Ctrl+C`, dùng `python -u generate.py run --huypham --concurrency 6 --skip-existing` **thay cho** `Start-Process`.
 
 Thay `--huypham` và tên log theo người chạy. Thêm `--verify` sau cờ phân công để xác minh. Mỗi entity có 3 ảnh, cần 9 lượt sinh và tối đa 9 lượt xác minh, chưa tính thử lại.
 
@@ -54,7 +54,11 @@ Log ghi thời gian mỗi lần gọi API và cả entity. Trên Windows, xem th
 
 Mỗi lần log hiện `saved`, kết quả của một ảnh và một prompt đã được ghi vào `runs/worker-NN/checkpoint.sqlite3`. Nhấn **Ctrl+C một lần** và chờ các request đang chạy kết thúc. Nếu tắt cưỡng bức, lần sau có thể phải gọi lại request chưa ghi xong. Không xóa thư mục worker hoặc chạy hai tiến trình cùng lô trên cùng thư mục.
 
-Chạy lại `python -u generate.py run --huypham` để tiếp tục, kể cả với checkpoint từ phiên bản cũ. Có thể đổi API key, `--concurrency`, `--attempts`, `--timeout` hoặc thêm `--verify`. Nếu P2 hoặc P3 lỗi, các ảnh sau của riêng prompt đó sẽ chờ lần chạy tiếp để tránh trùng mục tiêu.
+Chạy lại `python -u generate.py run --huypham --concurrency 6 --skip-existing` để tiếp tục, kể cả với checkpoint cũ. Có thể đổi API key, `--concurrency`, `--attempts`, `--timeout` hoặc thêm `--verify`.
+
+`--skip-existing` bật mặc định. Worker bỏ qua entity đã có đủ P1–P3 cho **mọi ảnh**. Với `--verify`, các batch còn phải có kết quả xác minh. Entity dở dang chỉ chạy bù phần thiếu. Nếu P2 hoặc P3 lỗi, các ảnh sau của riêng prompt đó sẽ chờ lần chạy tiếp để tránh trùng mục tiêu.
+
+Dùng cùng phiên bản dữ liệu khi chạy tiếp. Nếu cần đối chiếu lại ảnh và KB của cả các entity đã hoàn tất, dùng `--no-skip-existing`. Lệnh này kiểm tra lại đầu vào, không tạo lại các batch đã lưu.
 
 Khi kết thúc, chương trình xuất `audit.jsonl` và các câu `PASS` vào `pass.jsonl`. Nếu tắt đột ngột, dùng `python generate.py export --huypham` để xuất lại từ SQLite mà không cần dataset hay API key.
 

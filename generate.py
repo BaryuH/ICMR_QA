@@ -63,6 +63,18 @@ def init_database(db, config, resume_from=None):
         return 0
 
 
+def pending_entities(db, entity_ids, images, *, verify):
+    query = "SELECT entity_id, image_id, prompt FROM batches"
+    if verify:
+        query += " WHERE verified IS NOT NULL"
+    completed = set(db.execute(query))
+    return [
+        entity_id for entity_id in entity_ids
+        if any((entity_id, image_id, prompt) not in completed
+               for image_id in images[entity_id] for prompt in TASKS)
+    ]
+
+
 def read_batch(db, image_id, prompt):
     return db.execute(
         "SELECT input_hash, generated, verified FROM batches WHERE image_id = ? AND prompt = ?",
@@ -281,6 +293,8 @@ def parser():
     run = commands.add_parser("run", parents=[assignment], help="Generate questions for one worker's assignment")
     run.add_argument("--resume-from", type=Path, help="Merge a compatible SQLite backup before resuming")
     run.add_argument("--limit-entities", type=positive, help="Process the first N entities of this assignment")
+    run.add_argument("--skip-existing", action=argparse.BooleanOptionalAction, default=True,
+                     help="Skip entities complete for the requested mode (default). Disable to recheck input hashes.")
     mode = run.add_mutually_exclusive_group()
     mode.add_argument("--verify", action="store_true", help="Run P1-P6, reusing questions from checkpoints")
     mode.add_argument("--generate-only", dest="verify", action="store_false", help="Run P1-P3 only (default)")
@@ -329,7 +343,6 @@ def main():
             cli.error(f"--worker must be between 1 and {len(assignments)}")
         assignment = assignments[args.worker - 1]
         entity_ids = assignment[:args.limit_entities]
-        kb = data.knowledge(entity_ids)
         prompts = load_prompts()
         base_url = os.environ.get("VILAO_BASE_URL", VILAO_BASE_URL).rstrip("/")
         assigned_images = {entity_id: data.images[entity_id] for entity_id in assignment}
@@ -342,6 +355,14 @@ def main():
                 log(f"Imported {imported} new or updated batches")
             saved, checked = db.execute("SELECT count(*), count(verified) FROM batches").fetchone()
             log(f"Checkpoint: {saved} generated batches, {saved - checked} awaiting verification")
+            if args.skip_existing and saved:
+                selected = len(entity_ids)
+                entity_ids = pending_entities(db, entity_ids, assigned_images, verify=args.verify)
+                log(f"Skipped {selected - len(entity_ids)}/{selected} complete entities; {len(entity_ids)} remaining")
+                if not entity_ids:
+                    export(db, worker_dir)
+                    return 0
+            kb = data.knowledge(entity_ids)
             concurrency = min(args.concurrency, len(entity_ids) * len(TASKS))
             gate = RequestGate(concurrency)
             try:

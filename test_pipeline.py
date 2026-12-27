@@ -15,7 +15,7 @@ from unittest.mock import patch
 import requests
 
 from checkpoint import backup_checkpoint, open_checkpoint, worker_lock
-from generate import init_database, main, process_entities, records
+from generate import init_database, main, pending_entities, process_entities, records
 from model import Gateway, GatewayError, GatewayRejected, RequestGate, TASKS, load_prompts
 
 
@@ -205,6 +205,22 @@ class CheckpointTests(unittest.TestCase):
             init_database(fresh, "assignment", path)
             self.assertEqual(fresh.execute("SELECT value FROM settings").fetchone(), ("assignment",))
 
+    def test_skip_requires_every_image_and_prompt_for_the_selected_mode(self):
+        images = {"done": ["a"], "partial": ["b", "c"], "pending": ["d"], "new": ["e"]}
+        with self.local:
+            for entity, ids in images.items():
+                for image in ids:
+                    for prompt in TASKS:
+                        if entity == "new" or (image, prompt) == ("c", "P3"):
+                            continue
+                        unchecked = (image, prompt) == ("d", "P2")
+                        self.local.execute("INSERT INTO batches VALUES (?, ?, ?, 'hash', ?, ?)",
+                                           (entity, image, prompt, '[{}]' if unchecked else '[]',
+                                            None if unchecked else '[]'))
+        selected = ["pending", "done", "new", "partial"]
+        self.assertEqual(pending_entities(self.local, selected, images, verify=False), ["new", "partial"])
+        self.assertEqual(pending_entities(self.local, selected, images, verify=True), ["pending", "new", "partial"])
+
     def test_second_writer_is_blocked_until_first_worker_exits(self):
         with worker_lock(self.worker):
             with self.assertRaisesRegex(ValueError, "Another process"):
@@ -278,7 +294,9 @@ class ParallelWorkerTests(unittest.TestCase):
                 self.assertEqual([(i, q) for i, q in calls if i in ids and q in (p, verify)],
                                  [(i, q) for i in ids for q in (p, verify)])
         calls.clear()
-        with patch.object(sys, "argv", argv + ["--concurrency", "3"]):
+        with patch.object(sys, "argv", argv + ["--concurrency", "3"]), \
+                patch.object(data, "knowledge", side_effect=AssertionError("read completed KB")), \
+                patch.object(data, "image", side_effect=AssertionError("read completed image")):
             self.assertEqual(main(), 0)
         self.assertEqual(calls, [])
         passed = (db_path.parent / "pass.jsonl").read_text(encoding="utf-8").splitlines()
