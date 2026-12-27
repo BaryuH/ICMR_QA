@@ -2,6 +2,7 @@ import argparse
 from collections import Counter
 from concurrent.futures import FIRST_COMPLETED, CancelledError, ThreadPoolExecutor, wait
 from contextlib import ExitStack, closing
+from dataclasses import dataclass
 from hashlib import sha256
 import json
 import os
@@ -9,12 +10,12 @@ from pathlib import Path
 import sqlite3
 import sys
 from tempfile import NamedTemporaryFile
-from threading import Event, Lock
+from threading import Lock
 from time import monotonic
 
 from checkpoint import backup_checkpoint, merge_checkpoint, open_checkpoint, worker_lock
 from model import (
-    GENERATOR, TASKS, VERIFIER, Gateway, GatewayError, GatewayRejected,
+    GENERATOR, TASKS, VERIFIER, Gateway, GatewayError, GatewayRejected, RequestGate,
     image_url, json_text, load_prompts, log, render, validate_generation, validate_verification,
 )
 from sea1000 import HERE, Sea1000, dataset_root
@@ -22,6 +23,7 @@ from sea1000 import HERE, Sea1000, dataset_root
 
 VILAO_BASE_URL = "https://api.vilao.ai/v1"
 ENTITIES_PER_WORKER = 250
+MAX_CONCURRENCY = 2 * len(TASKS)
 WORKER_NAMES = ("HuyPham", "HuyNguyen", "ToanPham", "HungHoang")
 
 
@@ -120,7 +122,7 @@ def _image_input(raw):
     return sha256(raw).hexdigest(), get_url
 
 
-def process_entity(dataset, entity_id, knowledge, db_path, gateways, prompts, pool, *, verify, stop):
+def _submit_entity(dataset, entity_id, knowledge, db_path, gateways, prompts, pool, *, verify, gate):
     entity = dataset.entities[entity_id]
     kb = json_text(knowledge)
     source_ids = {row["subpassage_id"] for row in knowledge} if verify else None
@@ -133,7 +135,7 @@ def process_entity(dataset, entity_id, knowledge, db_path, gateways, prompts, po
         failures = 0
         with closing(sqlite3.connect(db_path)) as db:
             for index, (image_id, image_input) in enumerate(images.items(), start=1):
-                if stop.is_set():
+                if gate.stopped.is_set():
                     break
                 stage = prompt
                 try:
@@ -142,14 +144,14 @@ def process_entity(dataset, entity_id, knowledge, db_path, gateways, prompts, po
                     )
                     if targets is not None:
                         targets.extend(item["target"] for item in items)
-                    if verify and verified is None and not stop.is_set():
+                    if verify and verified is None and not gate.stopped.is_set():
                         stage = verify_prompt
                         verify_batch(db, gateway, prompts[verify_prompt], prompt, verify_prompt,
                                      image_id, kb, items, source_ids, image_input[1])
                 except CancelledError:
                     break
                 except GatewayRejected:
-                    stop.set()
+                    gate.cancel()
                     raise
                 except GatewayError as exc:
                     log(exc, error=True)
@@ -161,16 +163,53 @@ def process_entity(dataset, entity_id, knowledge, db_path, gateways, prompts, po
                         break
         return failures
 
-    pending = {pool.submit(process_prompt, prompt) for prompt in TASKS}
+    return [pool.submit(process_prompt, prompt) for prompt in TASKS]
+
+
+@dataclass
+class _EntityRun:
+    entity_id: str
+    gateways: dict
+    started: float
+    remaining: int = len(TASKS)
+    failures: int = 0
+
+
+def process_entities(dataset, entity_ids, knowledge, db_path, gateway_groups, prompts, pool, *, verify, gate):
+    queue = iter(enumerate(entity_ids, start=1))
+    pending = {}
+
+    def start_next(gateways):
+        next_entity = next(queue, None)
+        if next_entity is None or gate.stopped.is_set():
+            return
+        index, entity_id = next_entity
+        run = _EntityRun(entity_id, gateways, monotonic())
+        log(f"[{index}/{len(entity_ids)}] {entity_id} start")
+        for future in _submit_entity(dataset, entity_id, knowledge[entity_id], db_path, gateways,
+                                     prompts, pool, verify=verify, gate=gate):
+            pending[future] = run
+
     total = 0
     # On Windows an indefinite condition wait can defer Ctrl+C until a whole prompt finishes.
     timeout = 0.5 if os.name == "nt" else None
     try:
+        for gateways in gateway_groups:
+            start_next(gateways)
         while pending:
-            finished, pending = wait(pending, timeout=timeout, return_when=FIRST_COMPLETED)
-            total += sum(future.result() for future in finished)
+            finished, _ = wait(pending, timeout=timeout, return_when=FIRST_COMPLETED)
+            for future in finished:
+                run = pending.pop(future)
+                run.failures += future.result()
+                run.remaining -= 1
+                if not run.remaining:
+                    total += run.failures
+                    log(f"{run.entity_id} finished in {monotonic() - run.started:.1f}s, "
+                        f"failed batches={run.failures}")
+                    # Reuse the three sessions only after all lanes for this entity have finished.
+                    start_next(run.gateways)
     except KeyboardInterrupt:
-        stop.set()
+        gate.cancel()
         log("Stopping: waiting for active requests to save their results...", error=True)
         raise
     return total
@@ -248,8 +287,8 @@ def parser():
     run.set_defaults(verify=False)
     run.add_argument("--attempts", type=positive, default=3)
     run.add_argument("--timeout", type=positive, default=240, help="Connection and idle read timeout in seconds")
-    run.add_argument("--concurrency", type=int, choices=range(1, len(TASKS) + 1), default=len(TASKS),
-                     help="Maximum parallel prompt requests per worker (default: 3)")
+    run.add_argument("--concurrency", type=int, choices=range(1, MAX_CONCURRENCY + 1), default=MAX_CONCURRENCY,
+                     help="Maximum parallel requests per worker across up to two entities (default: %(default)s)")
     return cli
 
 
@@ -297,30 +336,29 @@ def main():
         settings = json_text([args.seed, assigned_images, base_url, GENERATOR, VERIFIER, TASKS,
                               sha256(json_text(prompts).encode("utf-8")).hexdigest()])
         worker_dir.mkdir(parents=True, exist_ok=True)
-        failures = 0
         with worker_lock(worker_dir), closing(sqlite3.connect(db_path)) as db:
             imported = init_database(db, settings, args.resume_from)
             if args.resume_from:
                 log(f"Imported {imported} new or updated batches")
             saved, checked = db.execute("SELECT count(*), count(verified) FROM batches").fetchone()
             log(f"Checkpoint: {saved} generated batches, {saved - checked} awaiting verification")
-            stop = Event()
+            concurrency = min(args.concurrency, len(entity_ids) * len(TASKS))
+            gate = RequestGate(concurrency)
             try:
                 with ExitStack() as stack:
-                    gateways = {}
-                    for prompt in TASKS:
-                        gateway = Gateway(base_url, api_key, args.timeout, args.attempts, stop)
-                        gateways[prompt] = stack.enter_context(closing(gateway))
-                    pool = stack.enter_context(ThreadPoolExecutor(max_workers=args.concurrency))
-                    # Signal the running threads before the executor waits for them to exit.
-                    stack.callback(stop.set)
-                    for index, entity_id in enumerate(entity_ids, start=1):
-                        start = monotonic()
-                        log(f"[{index}/{len(entity_ids)}] {entity_id} start")
-                        failed = process_entity(data, entity_id, kb[entity_id], db_path, gateways, prompts,
-                                                pool, verify=args.verify, stop=stop)
-                        failures += failed
-                        log(f"{entity_id} finished in {monotonic() - start:.1f}s, failed batches={failed}")
+                    groups = []
+                    for _ in range(0, concurrency, len(TASKS)):
+                        gateways = {}
+                        for prompt in TASKS:
+                            gateway = Gateway(base_url, api_key, args.timeout, args.attempts, gate)
+                            gateways[prompt] = stack.enter_context(closing(gateway))
+                        groups.append(gateways)
+                    pool = stack.enter_context(ThreadPoolExecutor(max_workers=concurrency))
+                    # Unblock queued requests before the executor waits for the running ones.
+                    stack.callback(gate.cancel)
+                    log(f"Concurrency: up to {concurrency} requests across {len(groups)} entity slot(s)")
+                    failures = process_entities(data, entity_ids, kb, db_path, groups, prompts, pool,
+                                                verify=args.verify, gate=gate)
             finally:
                 export(db, worker_dir)
         if failures:

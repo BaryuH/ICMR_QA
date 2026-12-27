@@ -2,10 +2,12 @@ from concurrent.futures import CancelledError, ThreadPoolExecutor
 from contextlib import ExitStack, closing, redirect_stderr, redirect_stdout
 from io import BytesIO, StringIO
 import json
+import os
 from pathlib import Path
 import sqlite3
+import sys
 from tempfile import TemporaryDirectory
-from threading import Barrier, Event
+from threading import Barrier, Event, Lock
 from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
@@ -13,8 +15,8 @@ from unittest.mock import patch
 import requests
 
 from checkpoint import backup_checkpoint, open_checkpoint, worker_lock
-from generate import init_database, process_entity, records
-from model import Gateway, GatewayError, GatewayRejected, TASKS
+from generate import init_database, main, process_entities, records
+from model import Gateway, GatewayError, GatewayRejected, RequestGate, TASKS, load_prompts
 
 
 def response(body, media="application/json", status=200):
@@ -29,10 +31,10 @@ class GatewayTests(unittest.TestCase):
     def setUp(self):
         stack = ExitStack()
         self.addCleanup(stack.close)
-        self.gateway = stack.enter_context(closing(Gateway("http://localhost", "test", 2, 2, Event())))
+        self.gateway = stack.enter_context(closing(Gateway("http://localhost", "test", 2, 2, RequestGate(6))))
         stack.enter_context(redirect_stdout(StringIO()))
         self.errors = stack.enter_context(redirect_stderr(StringIO()))
-        self.wait = stack.enter_context(patch.object(self.gateway.stop, "wait", return_value=False))
+        self.wait = stack.enter_context(patch.object(self.gateway.gate.stopped, "wait", return_value=False))
         self.post = stack.enter_context(patch.object(self.gateway.session, "post"))
 
     def ask(self):
@@ -99,9 +101,48 @@ class GatewayTests(unittest.TestCase):
         limited = response("", status=429)
         limited.headers["Retry-After"] = "5"
         self.post.side_effect = [limited, response("", status=403)]
-        with self.assertRaisesRegex(GatewayRejected, "HTTP 403"):
-            self.ask()
+        with patch("model.time.monotonic", return_value=0) as clock:
+            self.wait.side_effect = lambda delay: setattr(clock, "return_value", delay)
+            with self.assertRaisesRegex(GatewayRejected, "HTTP 403"):
+                self.ask()
         self.wait.assert_called_once_with(5)
+        self.assertEqual(self.gateway.gate.limit, 3)
+
+    def test_concurrent_rate_limits_reduce_once_then_recover_gradually(self):
+        gate = self.gateway.gate
+        tickets = [gate.acquire() for _ in range(6)]
+        for ticket in tickets:
+            gate.release(ticket, success=False, status=429, delay=0)
+        self.assertEqual(gate.limit, 3)
+        for expected in (4, 5, 6, 6):
+            for _ in range(6):
+                gate.release(gate.acquire(), success=True, status=200, delay=0)
+            self.assertEqual(gate.limit, expected)
+
+    def test_consecutive_transient_errors_slow_the_whole_worker(self):
+        self.gateway.attempts = 1
+        self.post.side_effect = [response("", status=503) for _ in range(3)]
+        for _ in range(3):
+            with self.assertRaisesRegex(GatewayError, "HTTP 503"):
+                self.ask()
+        gate = self.gateway.gate
+        self.assertEqual(gate.limit, 3)
+        # Three occupied slots: a fourth request must not reach the provider before cancellation.
+        tickets = [gate.acquire() for _ in range(3)]
+        entering = Event()
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            def queued():
+                entering.set()
+                return self.ask()
+
+            future = pool.submit(queued)
+            self.assertTrue(entering.wait(3))
+            gate.cancel()
+            with self.assertRaises(CancelledError):
+                future.result(timeout=3)
+        for ticket in tickets:
+            gate.release(ticket, success=True, status=200, delay=0)
+        self.assertEqual(self.post.call_count, 3)
 
 
 class CheckpointTests(unittest.TestCase):
@@ -174,6 +215,77 @@ class CheckpointTests(unittest.TestCase):
         self.assertEqual(next(records(self.local))["qa_id"], "resumed-P1-01")
 
 
+class ParallelWorkerTests(unittest.TestCase):
+    def test_six_parallel_requests_replace_only_finished_entity_and_resume(self):
+        stack = ExitStack()
+        self.addCleanup(stack.close)
+        root = Path(stack.enter_context(TemporaryDirectory()))
+        entities = ["A", "B", "C"]
+        images = {e: [e + "1", e + "2"] for e in entities}
+        data = SimpleNamespace(
+            entities={e: {"entity_id": e, "entity_name": e} for e in entities},
+            images=images, image=str.encode, assignments=lambda size, seed: [entities],
+            knowledge=lambda ids: {e: [{"subpassage_id": "ref", "text": e}] for e in ids},
+        )
+        stack.enter_context(patch("generate.Sea1000", return_value=data))
+        stack.enter_context(patch("generate.image_url", side_effect=bytes.decode))
+        stack.enter_context(patch.dict(os.environ, VILAO_API_KEY="offline"))
+        stack.enter_context(redirect_stdout(StringIO()))
+        stack.enter_context(redirect_stderr(StringIO()))
+        headings = {text.splitlines()[0]: p for p, text in load_prompts().items()}
+        db_path = root / "worker-01" / "checkpoint.sqlite3"
+        first_six = Barrier(6, timeout=5)
+        replacement = Event()
+        calls = []
+        lock = Lock()
+
+        def send(session, url, **kwargs):
+            text, image = kwargs["json"]["messages"][0]["content"]
+            prompt = headings[text["text"].splitlines()[0]]
+            image_id = image["image_url"]["url"]
+            with lock:
+                calls.append((image_id, prompt))
+            if image_id in ("A1", "B1") and prompt in TASKS:
+                first_six.wait()
+            if (image_id, prompt) == ("A1", "P3"):
+                self.assertTrue(replacement.wait(5), "C should start before A finishes")
+            if image_id == "C1" and not replacement.is_set():
+                with closing(sqlite3.connect(db_path)) as db:
+                    count = db.execute("SELECT count(*) FROM batches WHERE entity_id='B' AND verified IS NOT NULL")
+                    self.assertEqual(count.fetchone()[0], 6)
+                replacement.set()
+            if prompt in TASKS:
+                item = dict(image_id=image_id, task=TASKS[prompt][4], knowledge_level=TASKS[prompt][5],
+                            question="Name?", target=image_id + prompt, options={c: c for c in "ABCD"}, answer="A",
+                            supporting_claims=[{"claim": "fact", "passage_ids": ["ref"]}], reasoning_type=None)
+                if prompt == "P3":
+                    item.update(reasoning_type="factual_reasoning", reasoning_steps=[{"step": "link"}])
+            else:
+                item = dict(item_index=1, independent_answer="A", verdict="PASS", reason="Supported",
+                            failed_checks=[], evidence_scope="single_passage",
+                            reasoning_type="factual_reasoning" if prompt == "P6" else None,
+                            claim_sources=[{"claim_index": 1, "passage_ids": ["ref"]}])
+            return response(json.dumps({"choices": [{"message": {"content": json.dumps([item])}}]}))
+
+        stack.enter_context(patch.object(requests.Session, "post", send))
+        argv = ["generate.py", "--data-dir", str(root), "--out", str(root), "run", "--huypham", "--verify"]
+        with patch.object(sys, "argv", argv):
+            self.assertEqual(main(), 0)
+        self.assertCountEqual(calls[:6], [(i, p) for i in ("A1", "B1") for p in TASKS])
+        self.assertCountEqual(calls, [(i, p) for ids in images.values() for i in ids for p in headings.values()])
+        for ids in images.values():
+            for p, (verify, *_) in TASKS.items():
+                self.assertEqual([(i, q) for i, q in calls if i in ids and q in (p, verify)],
+                                 [(i, q) for i in ids for q in (p, verify)])
+        calls.clear()
+        with patch.object(sys, "argv", argv + ["--concurrency", "3"]):
+            self.assertEqual(main(), 0)
+        self.assertEqual(calls, [])
+        passed = (db_path.parent / "pass.jsonl").read_text(encoding="utf-8").splitlines()
+        self.assertEqual({json.loads(row)["qa_id"] for row in passed},
+                         {f"{i}-{p}-01" for ids in images.values() for i in ids for p in TASKS})
+
+
 class ResumeTests(unittest.TestCase):
     def test_parallel_prompts_defer_only_dependent_images_and_reuse_targets(self):
         stack = ExitStack()
@@ -207,10 +319,10 @@ class ResumeTests(unittest.TestCase):
         stack.enter_context(patch("generate.image_url", return_value="data:image/png;base64,AA=="))
         errors = stack.enter_context(redirect_stderr(StringIO()))
         stack.enter_context(redirect_stdout(StringIO()))
-        args = data, "e", [], path, gateways, prompts, pool
-        self.assertEqual(process_entity(*args, verify=False, stop=Event()), 1)
+        args = data, ["e"], {"e": []}, path, [gateways], prompts, pool
+        self.assertEqual(process_entities(*args, verify=False, gate=RequestGate(3)), 1)
         self.assertEqual(calls, {"P1": list("abc"), "P2": list("abc"), "P3": list("ab")})
         self.assertIn("deferred 1", errors.getvalue())
-        self.assertEqual(process_entity(*args, verify=False, stop=Event()), 0)
+        self.assertEqual(process_entities(*args, verify=False, gate=RequestGate(3)), 0)
         self.assertEqual(calls, {"P1": list("abc"), "P2": list("abc"), "P3": list("abbc")})
         self.assertEqual([r["target"] for r in records(db)], [p + image for image in "abc" for p in TASKS])

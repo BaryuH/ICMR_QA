@@ -33,12 +33,20 @@ tail -f huypham.log
 ```powershell
 $env:VILAO_API_KEY = 'YOUR_API_KEY'
 $env:VILAO_BASE_URL = 'https://api.vilao.ai/v1'
-Start-Process python -ArgumentList '-u','generate.py','run','--huypham' -WindowStyle Hidden `
-  -RedirectStandardOutput 'huypham.log' -RedirectStandardError 'huypham.err.log'
+
+# Mặc định 3 × 2: P1, P2, P3 trên 2 entity cùng lúc (tối đa 6 request).
+Start-Process python -ArgumentList '-u','generate.py','run','--huypham','--concurrency','6' `
+  -WindowStyle Hidden -RedirectStandardOutput 'huypham.log' -RedirectStandardError 'huypham.err.log'
 Get-Content -Wait huypham.log
 ```
 
-Thay `--huypham` và tên log theo người chạy. Thêm `--verify` sau cờ phân công để xác minh. Mỗi entity có 3 ảnh, cần 9 lượt sinh và tối đa 9 lượt xác minh, chưa tính thử lại. Mặc định chạy tối đa 3 request song song (P1/P2/P3), vẫn theo thứ tự ảnh trong từng prompt. Nếu gặp HTTP 429, thêm `--concurrency 1` hoặc `--concurrency 2` sau cờ phân công.
+`Ctrl+C` trong `Get-Content` chỉ dừng xem log, không dừng worker chạy nền. Để chạy trực tiếp và dừng an toàn bằng `Ctrl+C`, dùng `python -u generate.py run --huypham --concurrency 6` **thay cho** `Start-Process`.
+
+Thay `--huypham` và tên log theo người chạy. Thêm `--verify` sau cờ phân công để xác minh. Mỗi entity có 3 ảnh, cần 9 lượt sinh và tối đa 9 lượt xác minh, chưa tính thử lại.
+
+Mặc định mỗi worker chạy tối đa **6 request cùng lúc**: 2 entity, mỗi entity chạy song song P1/P2/P3. Khi một entity xong, worker chuyển sang entity kế tiếp ngay. Từng prompt vẫn xử lý ảnh theo thứ tự và chỉ dùng lịch sử mục tiêu của entity hiện tại.
+
+Dùng `--concurrency N` sau cờ phân công để đặt trần từ 1 đến 6, tính cả xác minh và thử lại. Mức 1–3 chạy một entity mỗi lần, mức 4–6 cho phép hai entity. Nếu gặp HTTP 429, cả worker chờ theo thời gian thử lại. Khi gặp 429 hoặc 3 lần lỗi liên tiếp, worker giảm một nửa trần (tối thiểu 1) rồi tăng lại từng mức sau mỗi 6 lần thành công liên tiếp, không vượt mức đã chọn.
 
 Log ghi thời gian mỗi lần gọi API và cả entity. Trên Windows, xem thêm `huypham.err.log` để biết lý do lỗi, thời gian chờ thử lại và số ảnh phải hoãn. `--attempts` mặc định là 3; `--timeout` mặc định 240 giây cho kết nối hoặc khoảng chờ dữ liệu, không phải giới hạn cho cả entity.
 

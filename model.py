@@ -4,7 +4,7 @@ from io import BytesIO
 import json
 import re
 import sys
-from threading import Lock
+from threading import Condition, Event, Lock
 import time
 
 from PIL import Image
@@ -246,10 +246,58 @@ def _completion(response):
     return text
 
 
+class RequestGate:
+    """Share capacity and gateway backoff across generation, verification and retries."""
+
+    def __init__(self, maximum):
+        self.maximum = self.limit = maximum
+        self.stopped = Event()
+        self._ready = Condition()
+        self._active = self._generation = 0
+        self._successes = self._errors = 0
+        self._resume_at = 0.0
+
+    def cancel(self):
+        with self._ready:
+            self.stopped.set()
+            self._ready.notify_all()
+
+    def acquire(self):
+        with self._ready:
+            while not self.stopped.is_set():
+                delay = self._resume_at - time.monotonic()
+                if delay <= 0 and self._active < self.limit:
+                    self._active += 1
+                    return self._generation
+                self._ready.wait(delay if delay > 0 else None)
+            raise CancelledError()
+
+    def release(self, generation, *, success, status, delay):
+        with self._ready:
+            self._active -= 1
+            if status == 429:
+                self._resume_at = max(self._resume_at, time.monotonic() + delay)
+            # Don't halve the limit repeatedly for requests from the same overloaded burst.
+            if generation == self._generation:
+                self._successes = self._successes + 1 if success else 0
+                self._errors = 0 if success else self._errors + 1
+                limit = self.limit
+                if status == 429 or self._errors >= 3:
+                    limit = max(1, limit // 2)
+                elif self._successes >= 6:
+                    limit = min(self.maximum, limit + 1)
+                if limit != self.limit:
+                    log(f"Request concurrency: {self.limit} -> {limit}", error=limit < self.limit)
+                    self.limit = limit
+                    self._generation += 1
+                    self._successes = self._errors = 0
+            self._ready.notify_all()
+
+
 class Gateway:
-    def __init__(self, base_url, api_key, timeout, attempts, stop):
+    def __init__(self, base_url, api_key, timeout, attempts, gate):
         self.url = base_url.rstrip("/") + "/chat/completions"
-        self.stop = stop
+        self.gate = gate
         self.timeout = timeout
         self.attempts = attempts
         self.session = requests.Session()
@@ -269,14 +317,15 @@ class Gateway:
             ]}],
         }
         for attempt in range(1, self.attempts + 1):
-            if self.stop.is_set():
-                raise CancelledError()
             delay = min(2 ** (attempt - 1), 30)
             prefix = f"{label} attempt={attempt}/{self.attempts} stream={body['stream']}"
-            log(f"{prefix} requesting")
-            start = time.monotonic()
             metadata = ""
+            status = None
+            success = False
+            generation = self.gate.acquire()
             try:
+                log(f"{prefix} requesting")
+                start = time.monotonic()
                 with self.session.post(self.url, json=body, timeout=self.timeout, stream=True) as response:
                     status = response.status_code
                     media = response.headers.get("Content-Type", "").partition(";")[0]
@@ -301,6 +350,7 @@ class Gateway:
                         body["stream"] = not body["stream"]
                         raise
                 result = validate(object_array(content))
+                success = True
                 log(f"{prefix} response in {time.monotonic() - start:.1f}s")
                 return result
             except (requests.ConnectionError, requests.Timeout, requests.exceptions.ChunkedEncodingError,
@@ -310,5 +360,7 @@ class Gateway:
                 if attempt == self.attempts:
                     raise GatewayError(failure) from exc
                 log(f"{failure}; retry in {delay}s", error=True)
-                if self.stop.wait(delay):
-                    raise CancelledError() from exc
+            finally:
+                self.gate.release(generation, success=success, status=status, delay=delay)
+            if self.gate.stopped.wait(delay):
+                raise CancelledError()
